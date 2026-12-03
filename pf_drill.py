@@ -150,11 +150,17 @@ def split_months(total: int, weights=HIST_MONTH_W) -> list[int]:
 
 
 # колонки квартир: ключ → (заголовок, подсказка, класс, функция ячейки)
-def _apt_cells(a, price):
+def _apt_cells(a, price, *, v2=False):
+    late_caption = "Дни просрочки" if v2 else "Дней"
+    late_tip = ("Для принятых — дни до передаточного акта, для непереданных — на дату среза."
+                if v2 else "Дней просрочки по ДДУ на дату среза")
+    late = f(a["late"]) if a["late"] else "—"
+    if v2 and a["late"]:
+        late += " до акта" if a["done"] else " на срез"
     return {
         "id": ("Квартира", "", "", _html.escape(a["id"])),
         "status": ("Статус", "", "", _html.escape(a["status"]) + ('<i class="dr-over">Срок передачи нарушен</i>' if a["over"] else "")),
-        "late": ("Дней", "Дней просрочки по ДДУ на дату среза", "r", f(a["late"]) if a["late"] else "—"),
+        "late": (late_caption, late_tip, "r", late),
         "ddu": ("Задержка, ₽", "Неустойка 2026 за просрочку передачи, ч. 2 ст. 6 214-ФЗ", "r", rub(a["ddu"])),
         "rem": ("Замечания, ₽", "Неустойка 2026 за просрочку устранения, ч. 8 ст. 7 214-ФЗ", "r", rub(a["rem"])),
         "open": ("Замеч.", "Открытых замечаний / из них просрочено", "r", f'{a["open"]}/{a["overdue_rem"]}' if a["open"] or a["overdue_rem"] else "—"),
@@ -165,7 +171,7 @@ def _apt_cells(a, price):
     }
 
 
-def apt_l4(a, dr) -> str:
+def apt_l4(a, dr, *, v2=False) -> str:
     """Уровень 4: хронология и расчёт неустойки квартиры."""
     tl = "".join(f'<li><span>{_html.escape(k)}</span><b>{_html.escape(v)}</b></li>' for k, v in timeline(a))
     calc = []
@@ -176,7 +182,7 @@ def apt_l4(a, dr) -> str:
         calc.append(f'<p><b>Замечания:</b> 1/150 ставки от стоимости устранения {f(round(PN.CLAIM_BASE_PER_FLAT))} ₽ × {dr["late_days"]} дн. '
                     f'сверх 45 дней, не более 3% цены = <b>{rub(a["rem"])}</b> · ч. 8 ст. 7 214-ФЗ.</p>')
     if not calc:
-        calc.append('<p>Неустойка 2026 года не начислена.</p>')
+        calc.append('<p>Расчётная неустойка за 2026 год: 0 ₽.</p>' if v2 else '<p>Неустойка 2026 года не начислена.</p>')
     return f'<div class="dr-l4"><ol class="dr-tl">{tl}</ol>{"".join(calc)}</div>'
 
 
@@ -200,15 +206,16 @@ def _row(cells, cls="dr-row"):
     return f'<div class="{cls}">' + "".join(f'<span class="{c}">{v}</span>' for c, v in cells) + "</div>"
 
 
-def apts_html(dr, items, cols, uid, extra=None) -> str:
+def apts_html(dr, items, cols, uid, extra=None, *, v2=False) -> str:
     """Список квартир; extra — квартиры, скрытые фильтром (раскрываются переключателем «Все квартиры»)."""
     if not items and not extra:
         return '<p class="dr-empty">Квартир нет</p>'
-    head = _row([("r" if _apt_cells(items[0] if items else extra[0], 0)[k][2] else "", f'<b title="{_html.escape(_apt_cells(items[0] if items else extra[0], 0)[k][1])}">{_apt_cells(items[0] if items else extra[0], 0)[k][0]}</b>') for k in cols], "dr-row dr-h")
+    meta = _apt_cells(items[0] if items else extra[0], 0, v2=v2)
+    head = _row([("r" if meta[k][2] else "", f'<b title="{_html.escape(meta[k][1])}">{meta[k][0]}</b>') for k in cols], "dr-row dr-h")
     def one(a, hide=False):
-        c = _apt_cells(a, dr["price"])
+        c = _apt_cells(a, dr["price"], v2=v2)
         return (f'<details class="dr-apt{" ok" if hide else ""}" id="apt-{_html.escape(a["id"])}"><summary>'
-                + _row([(c[k][2], c[k][3]) for k in cols]) + f'</summary>{apt_l4(a, dr)}</details>')
+                + _row([(c[k][2], c[k][3]) for k in cols]) + f'</summary>{apt_l4(a, dr, v2=v2)}</details>')
     body = "".join(one(a) for a in items) + "".join(one(a, True) for a in (extra or []))
     toggle = ""
     if extra:
@@ -242,7 +249,7 @@ def _house_val(h, k, items):
     return v[k]
 
 
-def houses_html(dr, mode="all", uid="") -> str:
+def houses_html(dr, mode="all", uid="", *, v2=False) -> str:
     """Уровень «Дома»: строка дома раскрывает квартиры (уровень «Квартиры»), строка квартиры — её карточку."""
     flt, cols, sort, _ = MODES[mode]
     hc = HOUSE_COLS[mode]
@@ -257,7 +264,7 @@ def houses_html(dr, mode="all", uid="") -> str:
         extra = sorted([a for a in h["apts"] if not flt(a)], key=SORT[sort]) if mode == "all" else None
         cells = [("", f'Корпус {_html.escape(h["house"])}')] + [("r" if k != "resp" else "resp", _house_val(h, k, items)) for k, _ in hc]
         out.append(f'<details class="dr-house" id="house-{dr["key"]}-{h["house"]}"><summary>{_row(cells)}</summary>'
-                   + apts_html(dr, items, cols, f'{uid}{dr["key"]}-{h["house"]}', extra) + "</details>")
+                   + apts_html(dr, items, cols, f'{uid}{dr["key"]}-{h["house"]}', extra, v2=v2) + "</details>")
     tot = ""
     if mode == "all":
         t = dr["totals"]

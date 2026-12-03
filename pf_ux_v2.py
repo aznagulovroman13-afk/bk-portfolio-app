@@ -7,7 +7,7 @@ from html import escape
 
 import threading
 
-UX2_SCHEMA = "l4"
+UX2_SCHEMA = "l5"
 _state = threading.local()      # прогон Streamlit — свой поток: флаг версии 2 не влияет на другие сессии
 
 # Палитра версии 2 (контраст текста на белом и на #F5F5F7 ≥ 4.5:1 — проверяется в тестах).
@@ -282,7 +282,7 @@ def empty_html(note: str = EMPTY_NOTE) -> str:
     return f'<div class="v2-empty" role="note">{escape(note)}</div>'
 
 
-def crumbs(link, name=None, key=None, corpus=None, unit=None, tab_label=None, remarks=None):
+def crumbs(link, name=None, key=None, corpus=None, unit=None, tab_label=None, remarks=None, card_cell=None):
     """Путь матрёшки на каждом уровне: Портфель › ЖК › Корпус › Квартира › Замечания (последний уровень — текущий, без ссылки)."""
     steps = [("Портфель", {})]
     if name is not None:
@@ -301,15 +301,17 @@ def crumbs(link, name=None, key=None, corpus=None, unit=None, tab_label=None, re
             out.append(f'<span aria-current="{"page" if i == last else "false"}">{escape(label)}</span>')
         else:
             out.append(link(label, **route))
+    if key:
+        out.append(link("К карточке ЖК", card=key, **({"cell": card_cell} if card_cell else {})))
     levels = ("портфель", "ЖК", "корпус", "квартира", "замечание")
     return ('<nav class="pf-path v2-crumbs" aria-label="Путь: портфель › ЖК › корпус › квартира › замечание">' + "".join(out)
             + f'<span class="v2-lvl">уровень {min(len(steps), 5)} из 5 · {levels[min(len(steps), 5) - 1]}</span></nav>')
 
 
-def card_crumbs(link, name, key):
+def card_crumbs(link, name, key, corpus=None):
     """Путь внутри раскрытой карточки ЖК на сводке."""
     return ('<nav class="pf-path v2-crumbs" aria-label="Путь">' + link("Портфель") + f'<span aria-current="page">{escape(name)}</span>'
-            + link("Корпуса и квартиры", jk=key, tab="chess") + '</nav>')
+            + link("Корпуса и квартиры", jk=key, tab="chess", **({"corpus": corpus} if corpus else {})) + '</nav>')
 
 
 # Порядок поиска главной проблемы — по уже посчитанным показателям, первый ненулевой.
@@ -448,3 +450,152 @@ def conclusion(projects, totals, main_rows, link, fmt, mln):
     решение, ответственная роль и эффект. Ключевые показатели — в плашке «Итого» версии 1 сразу под выводом."""
     hero, field, _, _, _ = _hero(projects, totals, main_rows, link, fmt, mln)
     return f'<section class="v2-overview v2-concl" id="conclusion" aria-label="Главная проблема портфеля"><div class="v2-first">{hero}</div></section>'
+
+
+def executive_menu(nav, view):
+    """Version switches are secondary in v2; v1/v3 keep their original menu."""
+    primary = (
+        nav.report_link("summary", "Сводка для руководства", current=view == "summary")
+        + nav.report_link("segments", "ЖК", current=view == "segments")
+        + nav.report_link("money", "Финансы", current=view == "money")
+        + nav.report_link("decisions", "Решения и поручения", current=view in ("decisions", "orders"))
+    )
+    other = nav.report_link("orders")
+    other += "".join(nav.report_link(k, current=view == k) for k in nav.REPORT_VIEWS
+                     if k not in {"summary", "segments", "money", "decisions", "orders"})
+    other += nav.link("Версия 1", ver="1") + nav.link("Версия 3", view="portfolio3", ver="1")
+    return ('<nav class="pfnav v2-nav" aria-label="Разделы отчёта">' + primary
+            + f'<details class="more"><summary>Ещё</summary><div class="more-links">{other}</div></details></nav>')
+
+
+EXEC_CSS = """<style>
+.v2-exec{display:grid;gap:14px;color:#1D1D1F}
+.v2-exec *{box-sizing:border-box;min-width:0;overflow-wrap:anywhere}
+.v2-exec h2{font-size:clamp(20px,2.4vw,25px)!important;margin:0 0 6px!important;padding:0!important;color:#1D1D1F!important}
+.v2-exec h3{margin:0 0 4px!important;padding:0!important;font-size:17px!important;color:#1D1D1F!important}
+.v2-exec p{margin:4px 0!important;line-height:1.45}
+.v2-exec a{color:#0060C0!important;text-underline-offset:3px}
+.v2-exec a:focus-visible,.v2-exec summary:focus-visible{outline:2px solid #0060C0;outline-offset:3px}
+.v2-panel,.v2-exec-kpi{background:#fff;border:1px solid #E3E3E8;border-radius:16px;padding:14px 18px}
+.v2-exec-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.v2-exec-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.v2-exec-kpi strong{display:block;font-size:clamp(22px,3vw,34px);line-height:1.2;letter-spacing:-.03em;margin:4px 0;font-variant-numeric:tabular-nums}
+.v2-exec-risk{color:#B42318}
+.v2-exec-positive{color:#1F6E35}
+.v2-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:6px 0}
+.v2-flow div{background:#F5F5F7;border-radius:10px;padding:7px 10px}
+.v2-flow b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+.v2-approval-list,.v2-rank-list{list-style:none;padding:0;margin:0}
+.v2-approval-list li,.v2-rank-list li{padding:10px 0;border-top:1px solid #E3E3E8}
+.v2-rank-list li{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center}
+.v2-rank-money{font-variant-numeric:tabular-nums;font-weight:650}
+.v2-exec details summary{cursor:pointer;color:#0060C0;font-weight:600}
+.v2-exec details[open] summary{margin-bottom:5px}
+.v2-plan-pills{display:flex;flex-wrap:wrap;gap:5px 14px}
+.v2-exec .v2-detail,.v2-exec .v2-label{color:#515154}
+.mt-total .tot-dy{display:flex!important;flex-wrap:wrap;align-items:flex-start;gap:4px 8px;min-width:0}
+.mt-total .tot-dy .dy-w{min-width:0;white-space:normal!important}
+.v2-nav{gap:4px}
+@media(max-width:680px){
+  .v2-exec-grid,.v2-exec-pair{grid-template-columns:1fr}
+  .v2-exec-grid{gap:6px}
+  .v2-exec-kpi,.v2-panel{padding:10px 12px}
+  .v2-exec-kpi strong{font-size:25px}
+  .v2-flow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .v2-rank-list li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .v2-rank-list .v2-rank-action{grid-column:1/-1}
+  .v2-nav a,.v2-nav summary,.v2-exec a,.v2-exec summary{min-height:44px;display:inline-flex!important;align-items:center}
+}
+</style>"""
+
+
+def money_copy(markup):
+    """Use only on v2 HTML; shared calculations and v1 labels stay untouched."""
+    return (markup.replace("Неустойка начислена", "Накоплено по модели")
+            .replace("Неустойка в день", "Расчётная неустойка в день")
+            .replace("Начислено с учётом моратория", "Рассчитано с учётом моратория")
+            .replace("Начислено, млн ₽", "По модели, млн ₽")
+            .replace(">Начислено<", ">По модели<")
+            .replace(">начислено<", ">по модели<"))
+
+
+def executive_summary(projects, totals, decisions, approvals, plan, *, fmt, money, nav, control_date, plan_start,
+                      accrued, reserve_reasons):
+    """Compact decision screen; all figures come from the report's existing data and models."""
+    e = escape
+    ranked = sorted(projects, key=lambda p: (-p["risk_day"], p["name"]))
+    risk = totals["risk_day"]
+    booked, reserve, incoming = (sum(row[k] for row in plan) for k in ("booked", "reserve", "new"))
+    # New overdue cases are risk exposure, not a third additive bucket of planned transfers.
+    closing = sum(row["closing_base"] for row in plan)
+    closing_with_reserve = sum(row["closing"] for row in plan)
+    best = max((p for p in ranked if decisions.get(p["key"]) and decisions[p["key"]]["net"] > 0),
+               key=lambda p: decisions[p["key"]]["net"], default=None)
+    def metric(label, number, detail, css=""):
+        return (f'<article class="v2-exec-kpi"><span class="v2-label">{e(label)}</span>'
+                f'<strong class="{css}">{e(number)}</strong><span class="v2-label">{e(detail)}</span></article>')
+    kpis = (metric("Квартиры в просрочке", f'{fmt(totals["overdue_kv"])} кв.', "Не переданы к сроку по ДДУ", "v2-exec-risk" if totals["overdue_kv"] else "")
+            + metric("Дневной риск", f'{fmt(round(risk))} ₽/день', "Расчётная неустойка", "v2-exec-risk" if risk else "")
+            + metric("План передач на 7 дней", f'{fmt(booked)} + {fmt(reserve)} кв.', "С записью + резерв после проверки"))
+    approval_rows = "".join(
+        f'<li><h3>{nav.link(it["title"], **it["route"])}</h3>'
+        f'<p>{e(it["role"])} · контроль {e(it["due"])}</p><p class="v2-label">{e(it["check"])}</p></li>'
+        for it in approvals)
+    approval_panel = ('<section class="v2-panel" id="v2-approvals"><h2>Что согласовать</h2>'
+                      f'<ul class="v2-approval-list">{approval_rows}</ul>'
+                      f'<p>{nav.report_link("orders", "Открыть решения и поручения")}</p></section>')
+    risk_card = '<article class="v2-panel"><h3>Где самый высокий дневной риск</h3>'
+    if ranked and risk > 0:
+        lead = ranked[0]
+        risk_card += (f'<p><b>{nav.link(lead["name"], card=lead["key"])}</b> · '
+                      f'<b class="v2-exec-risk">{fmt(round(lead["risk_day"]))} ₽/день</b> · '
+                      f'{_pct(100 * lead["risk_day"] / risk)} портфеля</p>')
+    else:
+        risk_card += '<p>Расчётный дневной риск отсутствует.</p>'
+    best_card = '<article class="v2-panel"><h3>Какая мера даёт наибольший эффект</h3>'
+    if best:
+        d = decisions[best["key"]]
+        label = d["measure"]["short3"]
+        best_card += (f'<p><b>{nav.link(best["name"], card=best["key"], cell="decide")}</b> · '
+                      f'<b class="v2-exec-positive">{money(d["net"])}</b> за 4 недели после затрат</p>'
+                      f'<p class="v2-label">{e(label)} · {e(d["role"])}. Расчёт, не подтверждённая экономия.</p>')
+    else:
+        best_card += '<p>Нет оценённой меры с положительным эффектом после затрат.</p>'
+    focus = f'<div class="v2-exec-pair">{risk_card}</article>{best_card}</article></div>'
+    moves = (("Было", totals["overdue_prev"], ""), ("Вошли в просрочку", totals["entered_n"], "+"),
+             ("Вышли из просрочки", totals["left_n"], "−"), ("Стало", totals["overdue_kv"], ""))
+    flow = "".join(f'<div><span class="v2-label">{label}</span><b>{sign}{fmt(n)} кв.</b></div>'
+                   for label, n, sign in moves)
+    if totals["overdue_prev"] + totals["entered_n"] - totals["left_n"] != totals["overdue_kv"]:
+        flow += '<p class="v2-label">Показатели движения не сходятся с остатком; требуется сверка срезов.</p>'
+    holds = "; ".join(f"{e(label)}: {fmt(n)}" for label, n in reserve_reasons if n)
+    work = (f'<section class="v2-panel" id="v2-week"><h2>План и движение просрочки</h2>'
+            f'<p class="v2-label">Движение за 7 дней по {e(plan_start)} · квартиры</p><div class="v2-flow">{flow}</div>'
+            f'<p><b>План на следующие 7 дней · до {e(control_date)}</b></p>'
+            f'<div class="v2-plan-pills"><span>С записью: <b>{fmt(booked)}</b></span>'
+            f'<span>Резерв: <b>{fmt(reserve)}</b></span><span>Риск новой просрочки: <b>{fmt(incoming)}</b></span></div>'
+            f'<p class="v2-label">Запись не гарантирует акт. Резерв зависит от проверки условий'
+            f'{": " + holds if holds else ""}. Новая просрочка: срок по ДДУ наступит, передача ещё не подтверждена.</p>'
+            f'<p>Остаток по плану: <b>{fmt(closing)} кв.</b> по базе или <b>{fmt(closing_with_reserve)} кв.</b> с резервом.</p>'
+            f'<p>{nav.report_link("orders", "План и причины по ЖК")}</p></section>')
+    items = []
+    for p in ranked:
+        d = decisions.get(p["key"])
+        share = 100 * p["risk_day"] / risk if risk else 0
+        detail = (f'{e(d["measure"]["short3"])} · {money(d["net"])} после затрат' if d else "Мера не рассчитана")
+        items.append(f'<li><div><b>{nav.link(p["name"], card=p["key"])}</b>'
+                     f'<span class="v2-label">{fmt(p["overdue_kv"])} кв. в просрочке</span></div>'
+                     f'<div class="v2-rank-money">{fmt(round(p["risk_day"]))} ₽/день<span class="v2-label">{_pct(share)} портфеля</span></div>'
+                     f'<div class="v2-rank-action v2-label">{detail}</div></li>')
+    ranks = ('<section class="v2-panel" id="v2-rank"><h2>ЖК по дневному риску</h2>'
+             f'<ol class="v2-rank-list">{"".join(items[:3])}</ol>')
+    if len(items) > 3:
+        ranks += (f'<details><summary>Ещё {len(items)-3} ЖК</summary>'
+                  f'<ol class="v2-rank-list" start="4">{"".join(items[3:])}</ol></details>')
+    ranks += '</section>'
+    finance = ('<section class="v2-panel"><h2>Как читать финансовые оценки</h2>'
+               f'<p>Накоплено по модели: <b>{money(accrued)}</b>. '
+               f'Оценка на 7 дней при текущем остатке: <b>{money(risk * 7)}</b>. '
+               'Это не сумма требований, не факт недели и не выплаты.</p>'
+               f'<p>{nav.report_link("money", "Открыть финансовый расчёт")}</p></section>')
+    return f'<section class="v2-exec" id="summary" aria-label="Сводка для руководства"><div class="v2-exec-grid">{kpis}</div>{approval_panel}{focus}{work}{ranks}{finance}</section>'

@@ -34,7 +34,7 @@ if getattr(PF, "REPORT_SCHEMA", None) != REPORT_SCHEMA or getattr(PN, "PENALTY_S
         or getattr(GT, "GANTT_SCHEMA", None) != "g3" or getattr(DR, "DRILL_SCHEMA", None) != "d4" \
         or getattr(R, "ROLES_SCHEMA", None) != "r1" or not hasattr(U, "gloss") or "cell" not in N.ROUTE_FIELDS \
         or getattr(P2, "P2_SCHEMA", None) != "q5" or getattr(UXD, "UX_SCHEMA", None) != "x2" \
-        or getattr(V2, "UX2_SCHEMA", None) != "l4":
+        or getattr(V2, "UX2_SCHEMA", None) != "l5":
     for module in (R, U, DC, DT, pf_demo, PF, PN, GT, DR, UXD, V2, P2):
         reload(module)
     if "cell" not in N.ROUTE_FIELDS:
@@ -275,7 +275,7 @@ def penalty_details(r, compact=False, name="", open_=False, label=None):
     summary = (f'<span class="mx-t">{label}</span>' if label else
                f'<span class="mx-t">Неустойка</span><b>{_mln(r["total"], 1)} млн ₽</b><span class="mx-s">мораторий {_mln(r["effect_total"], 1)}</span>')
     return (f'<details class="mx mx-l2"{" open" if open_ else ""}><summary>{summary}</summary>'
-            + penalty_years(r, compact, name) + basis_details() + '</details>')
+            + money_copy(penalty_years(r, compact, name)) + basis_details() + '</details>')
 
 
 def penalty_section(r):
@@ -598,26 +598,26 @@ def cell_panel(p, row, cell):
     elif cell == "t2026":
         acc = [a for a in dr["apts"] if DR.MODES["t2026"][0](a)]
         months = [sum(pd.Timestamp(a["accepted"]).month == m for a in acc) for m in range(1, 13)]
-        body = _months_table(months, title) + DR.houses_html(dr, "t2026", uid="c-")
+        body = _months_table(months, title) + DR.houses_html(dr, "t2026", uid="c-", v2=DARK)
     elif cell == "left2026":
         stages = {}
         for a in dr["apts"]:
             if a["left26"]:
                 stages[a["stage_name"]] = stages.get(a["stage_name"], 0) + 1
         st_line = " · ".join(f"{html.escape(k)} {f(v)}" for k, v in sorted(stages.items(), key=lambda x: -x[1]))
-        body = f'<p class="cell-note">По этапам: {st_line}.</p>' + DR.houses_html(dr, "left2026", uid="c-")
+        body = f'<p class="cell-note">По этапам: {st_line}.</p>' + DR.houses_html(dr, "left2026", uid="c-", v2=DARK)
     elif cell == "overdue":
         body = (f'<p class="cell-note">Не переданы, срок по ДДУ нарушен. Причина ЖК: {html.escape(g["cause"])}.</p>'
-                + DR.houses_html(dr, "over", uid="c-"))
+                + DR.houses_html(dr, "over", uid="c-", v2=DARK))
     elif cell == "remarks":
         body = (f'<p class="cell-note">Открыто замечаний: {f(row["remarks"])} шт.; из них с нарушенным сроком устранения — {f(p["rem"]["overdue"])} шт. '
-                'По домам и квартирам — открытые замечания.</p>' + DR.houses_html(dr, "open", uid="c-"))
+                'По домам и квартирам — открытые замечания.</p>' + DR.houses_html(dr, "open", uid="c-", v2=DARK))
     elif cell == "pen_delay":
         body = (_year_pen_table(pen, "ddu") + f'<p class="cell-note">2026 по квартирам: цена ДДУ × ставка / 150 × дни; ч. 2 ст. 6 214-ФЗ, '
-                f'отсрочка уплаты по ПП № 2227 до 31.12.2026.</p>' + DR.houses_html(dr, "ddu", uid="c-"))
+                f'отсрочка уплаты по ПП № 2227 до 31.12.2026.</p>' + DR.houses_html(dr, "ddu", uid="c-", v2=DARK))
     elif cell == "pen_remarks":
         body = (_year_pen_table(pen, "remarks") + '<p class="cell-note">2026 по квартирам с просроченными замечаниями; ч. 8 ст. 7 214-ФЗ '
-                'в ред. 266-ФЗ: 1/150 ставки от стоимости устранения, не более 3% цены договора.</p>' + DR.houses_html(dr, "rem", uid="c-"))
+                'в ред. 266-ФЗ: 1/150 ставки от стоимости устранения, не более 3% цены договора.</p>' + DR.houses_html(dr, "rem", uid="c-", v2=DARK))
     else:
         body = (responsibility_table(g) + '<div class="card-resp-ttl">Поручения по ролям</div>' + orders_by_role(p))
     return (f'<section class="cell-panel" id="cell-{key}-{cell}"><div class="cell-ttl">{html.escape(title)} · '
@@ -682,18 +682,18 @@ def project_card_l2(p, row, cell=None):
     g = GANTT[p["key"]]
     st.markdown(U.gloss(decision_block(p, row)), unsafe_allow_html=True)
     if cell in CELL_TITLES and cell != "decide":
-        st.markdown(U.gloss(cell_panel(p, row, cell)), unsafe_allow_html=True)
+        st.markdown(U.gloss(money_copy(cell_panel(p, row, cell))), unsafe_allow_html=True)
     st.markdown(
         '<dl class="exec-project-metrics card-metrics">'
         f'<div><dt>Нарушен срок передачи, кв.</dt><dd>{f(row["overdue"])}</dd></div>'
-        f'<div><dt>Неустойка в день</dt><dd>{f(round(p["risk_day"]))} ₽</dd></div>'
+        f'<div><dt>{money_copy("Неустойка в день")}</dt><dd>{f(round(p["risk_day"]))} ₽</dd></div>'
         f'<div><dt>Замечания</dt><dd>{f(p["remarks"])}</dd></div>'
         f'<div><dt>Задержка передачи, медиана</dt><dd>+{g["delay"]} дн.</dd></div>'
         f'<div><dt>Критический этап</dt><dd>{html.escape(g["critical_name"])}</dd></div></dl>', unsafe_allow_html=True)
     U.chart(GT.project_figure(g), key=f"gantt_main_{p['key']}", height=540)
     st.markdown('<div class="card-resp"><div class="card-resp-ttl">Ответственные за задержку</div>' + responsibility_table(g) + '</div>'
                 + f'<details class="mx mx-l2 dr-sec"><summary>Дома · {len(drill_data(p["key"], REPORT_SCHEMA)["houses"])}</summary>'
-                + DR.houses_html(drill_data(p["key"], REPORT_SCHEMA), "all") + '</details>', unsafe_allow_html=True)
+                + DR.houses_html(drill_data(p["key"], REPORT_SCHEMA), "all", v2=DARK) + '</details>', unsafe_allow_html=True)
     decisions = "".join(
         f'<li><b>{html.escape(d_["title"])}</b>{" — главное решение, см. «Что решить»" if i == 0 else ""}'
         f'<span class="sub">−{fm(d_["effect_day"])} в день к концу 4-й недели</span></li>' for i, d_ in enumerate(p["decisions"]))
@@ -702,7 +702,7 @@ def project_card_l2(p, row, cell=None):
     st.markdown(gantt_causes_project(g)
                 + f'<details class="mx mx-l3"><summary>Передачи по годам</summary><div class="card-annual" id="exec-project-{p["key"]}">'
                 + annual_transfers(units, act_d, p["name"], hist) + '</div></details>'
-                + '<details class="mx mx-l3"><summary>Неустойка по годам</summary>' + penalty_years(PEN[p["key"]]) + '</details>'
+                + '<details class="mx mx-l3"><summary>Неустойка по годам</summary>' + money_copy(penalty_years(PEN[p["key"]])) + '</details>'
                 + basis_details()
                 + f'<details class="mx mx-l3"><summary>Другие меры</summary><ul class="card-decisions">{decisions}</ul></details>'
                 + f'<p class="card-open">{project_link(p["key"], "Страница ЖК")}</p>', unsafe_allow_html=True)
@@ -765,10 +765,11 @@ if view not in N.REPORT_VIEWS and view != P2.VIEW:
     view = "summary"
 if DARK and view == P2.VIEW:
     view = "summary"
-st.markdown(_css(P2.menu(None if project_key in projects_by_key else view, dark=DARK)) if DARK else
-            P2.menu(None if project_key in projects_by_key else view), unsafe_allow_html=True)
+menu_view = None if project_key in projects_by_key else view
+st.markdown(V2.executive_menu(N, menu_view) if DARK else P2.menu(menu_view), unsafe_allow_html=True)
 if DARK:
-    st.markdown(V2.CSS, unsafe_allow_html=True)
+    st.markdown(V2.CSS + V2.EXEC_CSS, unsafe_allow_html=True)
+money_copy = V2.money_copy if DARK else lambda text: text
 
 sg = lambda v: ("+" if v > 0 else "−" if v < 0 else "") + f(abs(v))
 tr_, to_ = max(tot["risk_day"], 1), max(tot["overdue_kv"], 1)
@@ -795,10 +796,13 @@ if project_key in projects_by_key:
             unit = matches.iloc[0]
 
     if DARK:                # версия 2: путь матрёшки Портфель › ЖК › Корпус › Квартира › Замечания на каждом уровне
+        if corpus is not None:
+            st.session_state.setdefault("v2_last_corpus", {})[project_key] = corpus
         st.markdown(V2.crumbs(N.link, p["name"], project_key, corpus if tab == "chess" else None,
                               DT.unit_title(unit) if unit is not None else None,
                               tab_label=None if tab in ("overview", "chess") else N.PROJECT_VIEWS[tab],
-                              remarks=int(d["remark_items"]["Объект"].eq(unit["Объект"]).sum()) if unit is not None else None),
+                              remarks=int(d["remark_items"]["Объект"].eq(unit["Объект"]).sum()) if unit is not None else None,
+                              card_cell=st.session_state.get("v2_card_cells", {}).get(project_key)),
                     unsafe_allow_html=True)
     else:
         st.markdown(N.project_path(p["name"], project_key, tab, corpus,
@@ -861,7 +865,7 @@ if project_key in projects_by_key:
 
     elif tab == "chess":
         if unit is not None:
-            DT.show_unit(unit, d["remark_items"])
+            DT.show_unit(unit, d["remark_items"], v2=DARK)
         else:
             def change_corpus():
                 N.set_route(jk=project_key, tab="chess", corpus=st.session_state[corpus_widget])
@@ -1090,7 +1094,7 @@ if view == P2.VIEW:            # «Версия 3» (бывший «Портфе
 
 if view == "summary":
     st.markdown('<div class="rh exec-header"><div class="kick">Отчёт для генерального директора'
-                + ('' if DARK else ' · Демо-данные') + '</div>'
+                + (f' · Демо-данные · Срез {html.escape(slice_text)}' if DARK else ' · Демо-данные') + '</div>'
                 '<div class="ttl">Отчёт по заселению</div></div>', unsafe_allow_html=True)
     if not DARK:
         U.section("Сводка по ЖК", anchor="summary")
@@ -1101,11 +1105,39 @@ if view == "summary":
                   + [p_ for p_ in display_order if p_["key"] not in MAIN_TOP])
     main_rows = [main_row(p_, DA[p_["key"]], act_d) for p_ in main_order]
     open_card = route.get("card")
-    if DARK:                # версия 2 = структура версии 1 + вывод «главная проблема» из тех же чисел над сводкой
-        st.markdown(V2.conclusion(projects, tot, main_rows, N.link, f, _mln_s), unsafe_allow_html=True)
-        U.section("Сводка по ЖК", anchor="summary")
-    st.markdown(U.gloss(main_table(main_rows, slice_text, open_more=bool(open_card) and open_card not in MAIN_TOP and open_card != "total")),
-                unsafe_allow_html=True)
+    if DARK:
+        if open_card in projects_by_key:
+            cell = route.get("cell")
+            if cell in CELL_TITLES:
+                st.session_state.setdefault("v2_card_cells", {})[open_card] = cell
+            else:
+                st.session_state.setdefault("v2_card_cells", {}).pop(open_card, None)
+        best_by_project = {p["key"]: P2.best_decision(p) for p in projects}
+        approvals = []
+        for i, item in enumerate(GD_ITEMS):
+            dest = dict(card=item["card"], cell=item["cell"])
+            if item["card"] == "total":
+                dest = dict(view="orders")
+                check = f"Охват: {f(pack_units)} квартир. Затраты: {f(pack_cost)} ₽. Проверка на каждом срезе."
+            elif i == 0 and priority_package:
+                check = result_text(priority_package) + ". Только после подтверждения оснований юрдепартаментом."
+            elif i == 0:
+                check = "Подтвердить применимость меры и перечень квартир к следующему срезу."
+            else:
+                d = decision_info(projects_by_key[item["card"]])
+                check = f'Просрочка по ЖК: {f(d["was"])} → {f(d["target"])} кв.' if d else "Проверить исполнение на следующем срезе."
+            approvals.append(dict(title=item["title"], role=item["role"], due=dd(review_date), check=check, route=dest))
+        holds = [(PF.PROBLEMS[k]["title"], sum(row["groups"].get(k, 0) for row in plan))
+                 for k in PF.PROBLEMS if k != "ready"]
+        st.markdown(V2.executive_summary(projects, tot, best_by_project, approvals, plan, fmt=f, money=lambda v: _mln(v, 2) + " млн ₽",
+                                        nav=N, control_date=dd(review_date), plan_start=dd(act_d),
+                                        accrued=PEN_T["total"]["total"], reserve_reasons=holds), unsafe_allow_html=True)
+    full_table = main_table(main_rows, slice_text, open_more=bool(open_card) and open_card not in MAIN_TOP and open_card != "total")
+    if DARK:
+        with st.expander("Полная сводка по ЖК и показатели по годам"):
+            st.markdown(U.gloss(money_copy(full_table)), unsafe_allow_html=True)
+    else:
+        st.markdown(U.gloss(full_table), unsafe_allow_html=True)
     for row_, p_ in zip(main_rows, main_order):
         if p_["key"] not in MAIN_TOP and open_card != p_["key"]:
             continue      # карточки свёрнутых ЖК появляются по клику на строку после «Развернуть»
@@ -1113,23 +1145,25 @@ if view == "summary":
         with st.expander(f'{p_["name"]} · нарушен срок передачи {f(row_["overdue"])} кв. · неустойка {pen_shown(row_)} млн ₽',
                          expanded=open_card == p_["key"]):
             if DARK:
-                st.markdown(V2.card_crumbs(N.link, p_["name"], p_["key"]), unsafe_allow_html=True)
+                st.markdown(V2.card_crumbs(N.link, p_["name"], p_["key"],
+                                           corpus=st.session_state.get("v2_last_corpus", {}).get(p_["key"])), unsafe_allow_html=True)
             project_card_l2(p_, row_, route.get("cell") if open_card == p_["key"] else None)
     st.markdown('<div id="card-total" class="card-anchor"></div>', unsafe_allow_html=True)
     with st.expander(f'Итого · сроки и неустойка по видам', expanded=open_card == "total"):
         if open_card == "total" and route.get("cell") in CELL_TITLES:
-            st.markdown(U.gloss(total_cell_panel(main_rows, route["cell"])), unsafe_allow_html=True)
+            st.markdown(U.gloss(money_copy(total_cell_panel(main_rows, route["cell"]))), unsafe_allow_html=True)
         U.chart(GT.portfolio_figure(GANTT_LIST), key="gantt_portfolio", height=520)
         st.markdown(gantt_causes_portfolio(GANTT_LIST)
                     + '<details class="mx mx-l3"><summary>Неустойка по годам</summary>'
-                    + penalty_years(PEN_T["total"], name="итого") + '</details>' + basis_details(), unsafe_allow_html=True)
-    st.markdown(
-        '<div class="exec-control">'
-        f'<span>Неустойка в день <strong>{f(round(tot["risk_day"]))} ₽</strong> · за неделю {sgm(rk_d)}/день · '
-        f'начислено <strong>{_mln(PEN_T["total"]["total"])} млн ₽</strong>, в т. ч. 2026 — '
-        f'<strong>{_mln(PEN_T["total"]["ddu"][2026] + PEN_T["total"]["remarks"][2026])} млн ₽</strong> · '
-        f'сценарий выплат <strong>{fm(LD["expected"])}</strong></span>{N.report_link("money", "Финансы")}</div>',
-        unsafe_allow_html=True)
+                    + money_copy(penalty_years(PEN_T["total"], name="итого")) + '</details>' + basis_details(), unsafe_allow_html=True)
+    if not DARK:
+        st.markdown(
+            '<div class="exec-control">'
+            f'<span>Неустойка в день <strong>{f(round(tot["risk_day"]))} ₽</strong> · за неделю {sgm(rk_d)}/день · '
+            f'начислено <strong>{_mln(PEN_T["total"]["total"])} млн ₽</strong>, в т. ч. 2026 — '
+            f'<strong>{_mln(PEN_T["total"]["ddu"][2026] + PEN_T["total"]["remarks"][2026])} млн ₽</strong> · '
+            f'сценарий выплат <strong>{fm(LD["expected"])}</strong></span>{N.report_link("money", "Финансы")}</div>',
+            unsafe_allow_html=True)
     st.markdown('<nav class="pf-links" aria-label="Открыть раздел из сводки">' + "".join(
         N.report_link(key) for key in ("segments", "dynamics", "decisions", "remarks", "orders", "forecast")
     ) + '</nav>', unsafe_allow_html=True)
@@ -1566,6 +1600,9 @@ if view == "remarks":
 if view == "money":
     # ---------------------------------------------------------------- 8. Деньги по всем ЖК
     U.section("Финансы", anchor="money")
+    if DARK:
+        st.caption(f"Демо-данные · Срез {slice_text}. Неустойка и эффект мер — модель, не требования и не выплаты. "
+                   "Оценка на 7 дней при текущем остатке — дневная оценка × 7; фактическое изменение за неделю показано в динамике.")
     st.markdown('<nav class="pf-links" aria-label="Расчёты по всем ЖК">'
                 + N.report_link("contribution") + N.report_link("forecast") + '</nav>', unsafe_allow_html=True)
     U.kpi_cards([

@@ -48,29 +48,31 @@ def _num(s):
     return int(re.sub(r"\D", "", s))
 
 
-def test_v2_built_from_v1_structure():
+def test_v2_executive_summary_and_existing_detail():
     v1_at, v2_at = _app(), _app(view=UXD.VIEW)
     v1, v2 = _md(v1_at), _md(v2_at)
-    assert V2_MARK in v2 and V2_MARK not in v1 and "--bg:#0f1419" not in v2               # светлое оформление — только в версии 2
-    assert _table(v1) == _table(v2)                                                       # сводка версии 1: те же блоки и цифры
-    b1, b2 = _body(v1), _body(v2)
-    for s in ('id="portfolio-total"', "Раскрытие по ЖК", "Сводка по ЖК", 'class="exec-control"', 'aria-label="Открыть раздел из сводки"',
-              "Отчёт по заселению", "Главная проблема портфеля", "Управленческое решение", "Ответственный", "Финансовый эффект за 4 недели"):
-        assert s in b2, s
-    assert "v2-risklist" not in b2 and "v2-kpis" not in b2                               # обзор из архива с главного экрана убран
-    assert [e.label for e in v1_at.expander] == [e.label for e in v2_at.expander]        # те же карточки ЖК и блоки, что в версии 1
-    assert b2.index('id="conclusion"') < b2.index("Сводка по ЖК") < b2.index('id="portfolio-total"')
-    nav = re.search(r'<span class="pf-ver".*?</a></span>', v2).group(0)
-    assert 'aria-label="Версия 2" aria-current="page"' in nav and nav.index("Версия 1") < nav.index("Версия 2") < nav.index("Версия 3")
-    assert 'href="/?ver=1"' in nav and re.search(r'href="/\?(ver=1&amp;view=portfolio3|view=portfolio3&amp;ver=1)"', nav)
+    assert V2_MARK in v2 and V2_MARK not in v1 and "--bg:#0f1419" not in v2
+    assert _table(v1).replace("Начислено с учётом моратория", "Рассчитано с учётом моратория").replace(">начислено<", ">по модели<") == _table(v2)
+    b2 = _body(v2)
+    for label in ('Демо-данные · Срез 20.11.2026', "Квартиры в просрочке", "Дневной риск", "План передач на 7 дней",
+                  "Что согласовать", "Какая мера даёт наибольший эффект", "Вошли в просрочку", "Вышли из просрочки",
+                  "Риск новой просрочки", "Оценка на 7 дней при текущем остатке",
+                  "Раскрытие по ЖК", "Накоплено по модели"):
+        assert label in b2
+    assert b2.index("Квартиры в просрочке") < b2.index("Что согласовать") < b2.index("ЖК по дневному риску") < b2.index('id="portfolio-total"')
+    archive = next(expander for expander in v2_at.expander if "Полная сводка" in expander.label)
+    assert "main-table" in archive.markdown[0].value
+    nav = re.search(r'<nav class="pfnav v2-nav".*?</nav>', b2, re.S).group(0)
+    top, extra = nav.split('<details ', 1)
+    assert "Сводка для руководства" in top and "Решения и поручения" in top and "Версия 1" not in top and "Версия 3" not in top
+    assert 'href="/?ver=1"' in extra and "Версия 3" in extra
     links = re.findall(r'href="(/\?[^"]*)" data-pf-route', b2)
-    assert links and all("ver=2" in h or "ver=1" in h for h in links)                     # переходы сохраняют версию 2
-    assert not BANNED.search(b2) and "gd-strip" not in b2
-    assert all(c.value.find("Демо") < 0 for c in v2_at.caption)
+    assert links and all("ver=2" in h or "ver=1" in h for h in links)
+    assert not BANNED.search(b2.replace("Демо-данные", ""))
 
 
 def _lead_key(body):
-    hero = re.search(r'<div class="v2-hero v2-prob".*?</div><div class="v2-hero v2-action">', body, re.S).group(0)
+    hero = re.search(r'Где самый высокий дневной риск.*?</article>', body, re.S).group(0)
     return re.search(r'card=([a-z0-9_]+)', hero).group(1), hero
 
 
@@ -224,18 +226,38 @@ def test_problem_fallback_when_main_metric_zero():
 def test_headline_consistent_with_numbers_on_screen():
     body = _body(_md(_app(view=UXD.VIEW)))
     key, hero = _lead_key(body)
-    assert 'data-field="risk_day"' in hero
-    big = _num(re.search(r'<span class="v2-number">([^<]+)', hero).group(1))
-    total = _num(re.search(r'Неустойка в день <strong>([^<]+) ₽</strong>', body).group(1))   # строка «Неустойка в день» сводки версии 1
-    share = float(re.search(r"<p>([\d,]+)% дневной неустойки", hero).group(1).replace(",", "."))
-    assert abs(share - 100 * big / total) < 0.06 and share <= 100
-    x, y = map(_num, re.search(r"([\d\s\xa0]+) из ([\d\s\xa0]+) кв\.", hero).groups())
-    plaque = re.search(r'<div class="mt-total" id="portfolio-total".*?</table>', body, re.S).group(0)
-    assert str(y) in re.sub(r"[\s\xa0]", "", re.sub(r"<[^>]+>", " ", plaque))              # итог просрочки = плашка «Итого»
+    big = _num(re.search(r'<b class="v2-exec-risk">([^<]+) ₽/день', hero).group(1))
+    total = _num(re.search(r'Дневной риск</span><strong[^>]*>([^<]+) ₽/день', body).group(1))
+    share = float(re.search(r'([\d,]+)% портфеля', hero).group(1).replace(",", "."))
+    assert abs(share - 100 * big / total) < 0.06
+    assert "Дом на Зорге" in hero and "22,5%" in hero
+    best = re.search(r'Какая мера даёт наибольший эффект.*?</article>', body, re.S).group(0)
+    assert "Бунинские кварталы" in best and "0,67 млн ₽" in best
+    for label, amount in (("Было", "527"), ("Вошли в просрочку", "+4"), ("Вышли из просрочки", "−100"), ("Стало", "431")):
+        assert f"{label}</span><b>{amount} кв." in body
+    for label in ("С записью: <b>47", "Резерв: <b>8", "Риск новой просрочки: <b>17", "401 кв.", "393 кв."):
+        assert label in body
     card = _body(_md(_app(ver="2", card=key)))
     card = card[card.index(f'id="card-{key}"'):]
-    m = re.search(r'<dt>Нарушен срок передачи, кв\.</dt><dd>([^<]+)</dd>.*?<dt>Неустойка в день</dt><dd>([^<]+) ₽</dd>', card, re.S)
-    assert _num(m.group(1)) == x <= y and _num(m.group(2)) == big                         # заголовок = цифры карточки ЖК
+    m = re.search(r'<dt>Нарушен срок передачи, кв\.</dt><dd>([^<]+)</dd>.*?<dt>Расчётная неустойка в день</dt><dd>([^<]+) ₽</dd>', card, re.S)
+    assert _num(m.group(1)) == 63 and _num(m.group(2)) == big
+
+
+def test_v2_keeps_selected_detail_and_corpus_in_one_session():
+    at = _app(ver="2", card="bunino", cell="overdue")
+    at.query_params.clear()
+    at.query_params.update(ver="2", jk="bunino", tab="chess", corpus="6")
+    at.run()
+    assert not at.exception
+    assert 'card=bunino&amp;cell=overdue#card-bunino" data-pf-route>К карточке ЖК' in _md(at)
+    at.query_params.clear()
+    at.query_params.update(ver="2", card="bunino", cell="overdue")
+    at.run()
+    assert not at.exception
+    assert 'jk=bunino&amp;tab=chess&amp;corpus=6#drill" data-pf-route>Корпуса и квартиры' in _md(at)
+    assert "до акта" in _md(at) and "на срез" in _md(at)
+    assert "до акта" not in _md(_app(card="bunino", cell="overdue"))
+
 
 def test_empty_chart_note_and_crumbs_module():
     import plotly.graph_objects as go

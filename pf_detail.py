@@ -102,15 +102,17 @@ def unit_title(unit):
     return f'{unit["Тип объекта"]} {unit["Квартира"]}'
 
 
-def show_unit(unit, remarks):
+def show_unit(unit, remarks, *, v2=False):
     st.subheader(unit_title(unit))
     st.caption(f'Корпус {unit["Корпус"]} · Секция {unit["Секция"]} · Этаж {unit["Этаж"]}')
     status = STATUS.get(unit["Исходный статус"], ("", unit["Исходный статус"], ()))[1]
     due = pd.Timestamp(unit["Срок по ДДУ"]).strftime("%d.%m.%Y") if pd.notna(unit["Срок по ДДУ"]) else "Нет данных"
+    accepted = pd.notna(unit["Дата принятия собственником"])
+    late_label = ("Дни просрочки до акта" if accepted else "Дни текущей просрочки") if v2 else "Просрочка по ДДУ, дней"
     rows = [
         ["Статус", status],
         ["Срок по ДДУ", due],
-        ["Просрочка по ДДУ, дней", C.fmt_int(unit["Просрочка ДДУ факт, дн."])],
+        [late_label, C.fmt_int(unit["Просрочка ДДУ факт, дн."])],
         ["Готовность подтверждена", "Да" if unit["Готовность подтверждена"] else "Нет"],
     ]
     if pd.notna(unit["Дата принятия собственником"]):
